@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101827">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="QuantTrade">
+<link rel="manifest" href="./manifest.json">
+<title>QuantTrade V3.0 模拟交易</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#131e30;--muted:#91a0b7;--line:#26344a;--green:#25c78a;--red:#ff667a;--blue:#69a7ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eef4ff;font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:env(safe-area-inset-top) 14px calc(22px + env(safe-area-inset-bottom))}
+header{padding:18px 2px 12px;display:flex;justify-content:space-between;align-items:center}h1{font-size:21px;margin:0}small,.muted{color:var(--muted)}.tag{font-size:11px;border:1px solid #276b57;color:#69e0b0;padding:5px 8px;border-radius:20px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.card{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:14px;margin:9px 0}.wide{grid-column:1/-1}.label{font-size:12px;color:var(--muted)}.value{font-size:23px;font-weight:700;margin-top:7px}.sub{font-size:12px;color:var(--muted);margin-top:5px}
+button,select{background:#1d2b42;color:#eef4ff;border:1px solid #344763;border-radius:10px;padding:11px 13px;font-size:14px}button.primary{background:#2468c9;border-color:#2468c9}button:disabled{opacity:.5}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.coin{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line)}.coin:last-child{border:0}.coin strong{display:block}.price{text-align:right;font-weight:650}.positive{color:var(--green)}.negative{color:var(--red)}.pill{font-size:11px;padding:4px 7px;border-radius:20px;background:#23334b;color:#b9c9df}.signal{font-weight:700}.notice{font-size:12px;line-height:1.55;color:var(--muted)}.log{font-size:12px;border-top:1px solid var(--line);padding:9px 0;color:#c5d2e5}.status{font-size:12px;color:var(--muted);margin:8px 0}.foot{padding:15px 3px;color:var(--muted);font-size:11px;line-height:1.6}
+</style>
+</head>
+<body>
+<header><div><h1>QuantTrade <span style="color:#69a7ff">V3.0</span></h1><small>OKX 行情 · 4小时策略 · 纸面模拟</small></div><span class="tag">仅模拟交易</span></header>
+<div class="grid">
+ <div class="card"><div class="label">模拟账户净值</div><div class="value" id="equity">10,000.00</div><div class="sub">USDT · 本机保存</div></div>
+ <div class="card"><div class="label">可用模拟资金</div><div class="value" id="cash">10,000.00</div><div class="sub">不是真实资产</div></div>
+</div>
+<div class="card">
+ <div style="display:flex;justify-content:space-between;align-items:center"><b>市场行情</b><button class="primary" id="refresh">刷新行情</button></div>
+ <div id="status" class="status">尚未加载行情，请点击刷新。</div>
+ <div id="markets"></div>
+</div>
+<div class="card">
+ <b>策略信号（4小时）</b>
+ <div class="notice" style="margin-top:7px">EMA20/EMA50 趋势、RSI14、ATR14、ADX 简化过滤及成交量均线。信号仅用于学习，不构成投资建议。</div>
+ <div id="signals"><div class="status">等待行情加载…</div></div>
+</div>
+<div class="card">
+ <b>模拟交易操作</b>
+ <div class="notice" style="margin:7px 0">只在本页面本机记录，不会向 OKX 发送订单。每次操作按模拟市价成交，不代表真实合约成交。</div>
+ <div style="display:flex;gap:8px;flex-wrap:wrap">
+  <select id="symbol"><option>BTC-USDT-SWAP</option><option>ETH-USDT-SWAP</option><option>SOL-USDT-SWAP</option><option>BNB-USDT-SWAP</option></select>
+  <select id="side"><option value="long">模拟做多</option><option value="short">模拟做空</option></select>
+ </div>
+ <div class="actions"><button class="primary" id="open">开模拟仓（风险预算 0.5%）</button><button id="close">平掉所选币种模拟仓</button><button id="reset">重置模拟账户</button></div>
+ <div id="position" class="status">当前没有模拟持仓。</div>
+</div>
+<div class="card"><b>模拟交易记录</b><div id="history" class="status">暂无记录。</div></div>
+<div class="foot">风险提示：此网页是免费的前端演示版。数据和模拟账户依赖浏览器及 OKX 公共行情接口；关闭页面后不会持续运行，也不保证实时推送、后台自动交易或数据永久保存。未实现完整合约张数、保证金、资金费率、滑点、强平和交易所撮合模拟。请勿据此进行实盘交易。</div>
+<script>
+const symbols=['BTC-USDT-SWAP','ETH-USDT-SWAP','SOL-USDT-SWAP','BNB-USDT-SWAP'];
+const names={'BTC-USDT-SWAP':'BTC','ETH-USDT-SWAP':'ETH','SOL-USDT-SWAP':'SOL','BNB-USDT-SWAP':'BNB'};
+const KEY='qt_v3_paper_v1';
+let state=JSON.parse(localStorage.getItem(KEY)||'null')||{cash:10000,positions:{},history:[]};
+let market={};
+const fmt=n=>Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+function save(){localStorage.setItem(KEY,JSON.stringify(state));renderAccount()}
+function renderAccount(){
+ let unreal=0; Object.values(state.positions).forEach(p=>{let px=market[p.symbol]?.price||p.entry;unreal+=(p.side==='long'?1:-1)*(px-p.entry)*p.qty});
+ document.getElementById('cash').textContent=fmt(state.cash);
+ document.getElementById('equity').textContent=fmt(state.cash+unreal);
+ let ps=Object.values(state.positions);
+ document.getElementById('position').innerHTML=ps.length?ps.map(p=>{let px=market[p.symbol]?.price||p.entry;let pnl=(p.side==='long'?1:-1)*(px-p.entry)*p.qty;return `<div class="log">${names[p.symbol]} ${p.side==='long'?'做多':'做空'} · 入场 ${fmt(p.entry)} · 数量 ${p.qty.toFixed(6)} · 浮动盈亏 <b class="${pnl>=0?'positive':'negative'}">${fmt(pnl)} USDT</b></div>`}).join(''):'当前没有模拟持仓。';
+ document.getElementById('history').innerHTML=state.history.length?state.history.slice(-12).reverse().map(x=>`<div class="log">${x.time} · ${x.text}</div>`).join(''):'暂无记录。';
+}
+function ema(a,p){let k=2/(p+1),v=a[0];for(let i=1;i<a.length;i++)v=a[i]*k+v*(1-k);return v}
+function rsi(a,p=14){let up=0,dn=0;for(let i=a.length-p;i<a.length;i++){let d=a[i]-a[i-1];if(d>0)up+=d;else dn-=d}if(dn===0)return 100;let rs=(up/p)/(dn/p);return 100-100/(1+rs)}
+function calc(rows){
+ const close=rows.map(x=>+x[4]).reverse(),high=rows.map(x=>+x[2]).reverse(),low=rows.map(x=>+x[3]).reverse(),vol=rows.map(x=>+x[5]).reverse();
+ const e20=ema(close.slice(-60),20),e50=ema(close.slice(-100),50),rv=rsi(close);
+ let trs=[];for(let i=1;i<close.length;i++)trs.push(Math.max(high[i]-low[i],Math.abs(high[i]-close[i-1]),Math.abs(low[i]-close[i-1])));
+ let atr=trs.slice(-14).reduce((a,b)=>a+b,0)/Math.min(14,trs.length);
+ let vma=vol.slice(-20).reduce((a,b)=>a+b,0)/Math.min(20,vol.length);
+ let plus=0,minus=0;for(let i=Math.max(1,high.length-14);i<high.length;i++){let up=high[i]-high[i-1],dn=low[i-1]-low[i];if(up>dn&&up>0)plus+=up;if(dn>up&&dn>0)minus+=dn}
+ let adx=100*Math.abs(plus-minus)/(plus+minus||1);
+ let signal=(e20>e50&&rv>50&&rv<70&&adx>15&&vol[vol.length-1]>=vma)?'偏多':(e20<e50&&rv<50&&rv>30&&adx>15&&vol[vol.length-1]>=vma)?'偏空':'观望';
+ return {price:close.at(-1),e20,e50,rsi:rv,atr,adx,vma,signal};
+}
+async function refresh(){
+ const st=document.getElementById('status');st.textContent='正在读取 OKX 公共行情…';
+ const out={},errs=[];
+ for(const s of symbols){
+  try{
+   const url='https://www.okx.com/api/v5/market/candles?instId='+encodeURIComponent(s)+'&bar=4H&limit=100';
+   const r=await fetch(url);if(!r.ok)throw Error('HTTP '+r.status);
+   const j=await r.json();if(j.code!=='0'||!j.data?.length)throw Error(j.msg||'接口无数据');
+   out[s]=calc(j.data);
+  }catch(e){errs.push(names[s]+': '+e.message)}
+ }
+ market=out;
+ document.getElementById('markets').innerHTML=symbols.map(s=>{let m=out[s];return `<div class="coin"><div><strong>${names[s]} <span class="pill">4H</span></strong><small>${m?m.signal:'暂不可用'}</small></div><div class="price">${m?fmt(m.price):'—'}<div class="sub">${m?'RSI '+m.rsi.toFixed(1):''}</div></div></div>`}).join('');
+ document.getElementById('signals').innerHTML=symbols.map(s=>{let m=out[s];return `<div class="log"><b>${names[s]}</b>：${m?`<span class="signal">${m.signal}</span> · EMA20 ${fmt(m.e20)} / EMA50 ${fmt(m.e50)} · RSI ${m.rsi.toFixed(1)} · ATR ${fmt(m.atr)} · ADX* ${m.adx.toFixed(1)}`:'行情读取失败'}</div>`}).join('')+'<div class="notice">* ADX 为简化方向强度近似值，不是标准 Wilder ADX。</div>';
+ st.textContent=Object.keys(out).length?`已更新 ${Object.keys(out).length}/4 个币种。${errs.length?'失败：'+errs.join('；'):''}`:'行情加载失败：'+errs.join('；')+'。请检查网络或稍后重试。';
+ renderAccount();
+}
+document.getElementById('refresh').onclick=refresh;
+document.getElementById('open').onclick=()=>{
+ const s=document.getElementById('symbol').value,side=document.getElementById('side').value,m=market[s];
+ if(!m)return alert('请先成功刷新所选币种行情。');
+ if(state.positions[s])return alert('该币种已有模拟持仓，请先平仓。');
+ const risk=(state.cash+Object.values(state.positions).reduce((a,p)=>a,0))*0.005;
+ const stopDist=Math.max(m.atr*1.5,m.price*0.002);
+ const qty=risk/stopDist;
+ const notional=qty*m.price;
+ if(notional>state.cash*2){return alert('按当前风险参数计算的名义仓位超过2倍模拟资金上限，本次不建仓。')}
+ if(qty<=0||!Number.isFinite(qty))return alert('仓位计算异常。');
+ state.positions[s]={symbol:s,side,entry:m.price,qty,stop:side==='long'?m.price-stopDist:m.price+stopDist,target:side==='long'?m.price+stopDist*2.25:m.price-stopDist*2.25};
+ state.history.push({time:new Date().toLocaleString(),text:`开仓 ${names[s]} ${side==='long'?'做多':'做空'}，入场 ${fmt(m.price)}，数量 ${qty.toFixed(6)}`});save();renderAccount();
+};
+document.getElementById('close').onclick=()=>{
+ const s=document.getElementById('symbol').value,p=state.positions[s],m=market[s];if(!p)return alert('所选币种没有模拟持仓。');if(!m)return alert('请先刷新行情。');
+ const pnl=(p.side==='long'?1:-1)*(m.price-p.entry)*p.qty;state.cash+=pnl;delete state.positions[s];state.history.push({time:new Date().toLocaleString(),text:`平仓 ${names[s]}，盈亏 ${fmt(pnl)} USDT`});save();renderAccount();
+};
+document.getElementById('reset').onclick=()=>{if(confirm('确定清空本机模拟账户、持仓和记录，恢复到 10,000 USDT？')){state={cash:10000,positions:{},history:[]};save();renderAccount()}};
+if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}))}
+renderAccount();
+</script>
+</body></html>

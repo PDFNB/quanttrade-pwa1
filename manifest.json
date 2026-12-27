@@ -1,0 +1,10 @@
+{
+  "name": "QuantTrade V3.0 模拟交易",
+  "short_name": "QuantTrade",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b1220",
+  "theme_color": "#101827",
+  "description": "OKX公开行情与本地模拟交易学习工具"
+}
